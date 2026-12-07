@@ -2,6 +2,9 @@
 
 This repository contains scripts for serving local TinyLLaVA Qwen checkpoints and native Hugging Face / Xinference builtin models with Xinference and the vLLM engine.
 
+For the single-card Ascend 910B2 profile, see [Ascend deployment](ASCEND.md).
+It uses a separate environment and does not use the CUDA `uv.lock`.
+
 Raw TinyLLaVA checkpoints use custom Hugging Face remote code with `model_type: tinyllava`. vLLM does not load that layout directly in this environment, so the workflow converts the Qwen TinyLLaVA checkpoints into a vLLM-compatible `LlavaForConditionalGeneration` layout and registers matching Xinference model specs.
 
 ## Supported Models

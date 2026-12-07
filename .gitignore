@@ -1,11 +1,15 @@
 .venv/
+.venv-ascend/
 .uv-cache/
 .xinference/
 .xinference_multi/
+.xinference_ascend/
 .hf-home/
-vllm_models/
+/models
+/vllm_models
 run/logs/
 run/xinference.pid
+run/xinference-ascend.pid
 __pycache__/
 *.pyc
 *.pyo

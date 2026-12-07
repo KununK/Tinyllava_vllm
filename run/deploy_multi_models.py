@@ -18,6 +18,19 @@ ROOT = Path(__file__).resolve().parents[1]
 RUN_DIR = ROOT / "run"
 LOG_DIR = RUN_DIR / "logs"
 PID_FILE = RUN_DIR / "xinference.pid"
+BIN_DIR = Path(sys.executable).parent
+
+
+def is_ascend(config: dict[str, Any]) -> bool:
+    return config["server"].get("accelerator") == "ascend"
+
+
+def pid_file(config: dict[str, Any]) -> Path:
+    return RUN_DIR / "xinference-ascend.pid" if is_ascend(config) else PID_FILE
+
+
+def server_log(config: dict[str, Any]) -> Path:
+    return LOG_DIR / ("xinference-ascend.log" if is_ascend(config) else "xinference.log")
 
 
 def repo_path(value: str | Path) -> Path:
@@ -57,7 +70,8 @@ def enabled_models(config: dict[str, Any]) -> list[dict[str, Any]]:
 def local_env(config: dict[str, Any]) -> dict[str, str]:
     server = config["server"]
     env = os.environ.copy()
-    env["PATH"] = f"{ROOT / '.venv/bin'}:{env.get('PATH', '')}"
+    env["PATH"] = f"{BIN_DIR}:{env.get('PATH', '')}"
+    env["XINFERENCE_BIN_DIR"] = str(BIN_DIR)
     env["NO_PROXY"] = ",".join(
         part
         for part in [env.get("NO_PROXY"), "127.0.0.1", "localhost"]
@@ -67,7 +81,9 @@ def local_env(config: dict[str, Any]) -> dict[str, str]:
     env["XINFERENCE_PORT"] = str(server.get("port", 10003))
     env["XINFERENCE_HOME"] = str(repo_path(server.get("xinference_home", ".xinference_multi")))
     env.setdefault("XINFERENCE_MODEL_SRC", "huggingface")
-    env.setdefault("VLLM_ENABLE_V1_MULTIPROCESSING", "0")
+    env.setdefault("VLLM_ENABLE_V1_MULTIPROCESSING", "1" if is_ascend(config) else "0")
+    if is_ascend(config):
+        env.setdefault("VLLM_WORKER_MULTIPROC_METHOD", "spawn")
     env.setdefault("TRANSFORMERS_VERBOSITY", "error")
     return env
 
@@ -106,17 +122,17 @@ def start_server(config: dict[str, Any], env: dict[str, str]) -> None:
         return
 
     LOG_DIR.mkdir(parents=True, exist_ok=True)
-    log_path = LOG_DIR / "xinference.log"
-    log_file = log_path.open("ab")
-    proc = subprocess.Popen(
-        [str(ROOT / "scripts/start_xinference.sh")],
-        cwd=ROOT,
-        env=env,
-        stdout=log_file,
-        stderr=subprocess.STDOUT,
-        start_new_session=True,
-    )
-    PID_FILE.write_text(f"{proc.pid}\n")
+    log_path = server_log(config)
+    with log_path.open("ab") as log_file:
+        proc = subprocess.Popen(
+            ["bash", str(ROOT / "scripts/start_xinference.sh")],
+            cwd=ROOT,
+            env=env,
+            stdout=log_file,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+    pid_file(config).write_text(f"{proc.pid}\n")
     print(f"Started Xinference pid={proc.pid}, log={log_path}")
     wait_server(base_url, int(config["server"].get("startup_timeout_seconds", 90)))
 
@@ -124,21 +140,22 @@ def start_server(config: dict[str, Any], env: dict[str, str]) -> None:
 def stop_server(config: dict[str, Any], env: dict[str, str]) -> None:
     if is_server_ready(endpoint(config)):
         terminate_models(config, env)
-    if not PID_FILE.exists():
-        print(f"No pid file: {PID_FILE}")
+    path = pid_file(config)
+    if not path.exists():
+        print(f"No pid file: {path}")
         return
-    pid = int(PID_FILE.read_text().strip())
+    pid = int(path.read_text().strip())
     try:
         os.killpg(pid, signal.SIGTERM)
     except ProcessLookupError:
         pass
-    PID_FILE.unlink(missing_ok=True)
+    path.unlink(missing_ok=True)
     print(f"Stopped Xinference pid={pid}")
 
 
 def register_models(config: dict[str, Any], env: dict[str, str]) -> None:
     base_url = endpoint(config)
-    xinference = str(ROOT / ".venv/bin/xinference")
+    xinference = str(BIN_DIR / "xinference")
     for model in enabled_models(config):
         if not model.get("register_file"):
             print(f"Skip custom register for builtin model: {model['model_name']}")
@@ -185,7 +202,7 @@ def loaded_model_uids(base_url: str) -> set[str]:
     return {item.get("id") for item in data.get("data", []) if item.get("id")}
 
 
-def wait_model_loaded(base_url: str, model_uid: str, timeout_seconds: int) -> None:
+def wait_model_loaded(base_url: str, model_uid: str, timeout_seconds: int, log_path: Path) -> None:
     deadline = time.time() + timeout_seconds
     while time.time() < deadline:
         if model_uid in loaded_model_uids(base_url):
@@ -193,13 +210,13 @@ def wait_model_loaded(base_url: str, model_uid: str, timeout_seconds: int) -> No
         time.sleep(2)
     raise TimeoutError(
         f"Model {model_uid} was not loaded at {base_url} in {timeout_seconds}s. "
-        f"Check {LOG_DIR / 'xinference.log'} for the backend error."
+        f"Check {log_path} for the backend error."
     )
 
 
 def terminate_models(config: dict[str, Any], env: dict[str, str]) -> None:
     base_url = endpoint(config)
-    xinference = str(ROOT / ".venv/bin/xinference")
+    xinference = str(BIN_DIR / "xinference")
     loaded = loaded_model_uids(base_url)
     for model in enabled_models(config):
         if model["model_uid"] not in loaded:
@@ -226,7 +243,7 @@ def launch_models(config: dict[str, Any], env: dict[str, str], restart_models: b
         time.sleep(2)
 
     loaded = loaded_model_uids(base_url)
-    xinference = str(ROOT / ".venv/bin/xinference")
+    xinference = str(BIN_DIR / "xinference")
     for model in enabled_models(config):
         if model["model_uid"] in loaded:
             print(f"Model already loaded: {model['model_uid']}")
@@ -289,6 +306,7 @@ def launch_models(config: dict[str, Any], env: dict[str, str], restart_models: b
             base_url,
             model["model_uid"],
             int(model.get("load_timeout_seconds", config["server"].get("model_load_timeout_seconds", 300))),
+            server_log(config),
         )
         loaded.add(model["model_uid"])
 
@@ -300,7 +318,7 @@ def print_api_summary(config: dict[str, Any]) -> None:
         print(f"  {model['alias']}:")
         print(f"    POST {base_url}/v1/chat/completions")
         print(f"    model: {model['model_uid']}")
-        print(f"    gpu: {model['gpu_idx']}")
+        print(f"    {'npu' if is_ascend(config) else 'gpu'}: {model['gpu_idx']}")
 
 
 def main() -> None:
@@ -326,7 +344,7 @@ def main() -> None:
         terminate_models(config, env)
         return
 
-    run_cmd([str(ROOT / ".venv/bin/python"), str(ROOT / "scripts/patch_xinference_tinyllava_qwen.py")], env=env)
+    run_cmd([sys.executable, str(ROOT / "scripts/patch_xinference_tinyllava_qwen.py")], env=env)
 
     if not args.no_start_server:
         start_server(config, env)

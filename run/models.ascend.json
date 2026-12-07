@@ -1,0 +1,56 @@
+{
+  "server": {
+    "accelerator": "ascend",
+    "host": "127.0.0.1",
+    "port": 10004,
+    "xinference_home": ".xinference_ascend",
+    "startup_timeout_seconds": 120,
+    "model_load_timeout_seconds": 300
+  },
+  "models": [
+    {
+      "alias": "qwen3-0.6b",
+      "source": "local",
+      "model_name": "qwen3",
+      "model_uid": "qwen3-0.6b-vllm",
+      "model_path": "models/Qwen3-0.6B",
+      "gpu_idx": 0,
+      "size_in_billions": "0_6",
+      "context_length": 2048,
+      "gpu_memory_utilization": 0.2,
+      "enforce_eager": true,
+      "vllm_args": {
+        "max_num_seqs": 8,
+        "max_num_batched_tokens": 2048
+      },
+      "generation": {
+        "temperature": 0.0,
+        "max_tokens": 256
+      }
+    },
+    {
+      "alias": "qwen2.5-3b",
+      "source": "local",
+      "model_name": "tinyllava-qwen2.5-3b-vllm",
+      "model_uid": "tinyllava-qwen2.5-3b-vllm",
+      "model_path": "vllm_models/tinyllava-qwen2.5-3b-llava-vllm-ascend",
+      "register_file": "xinference_models/tinyllava-qwen2.5-3b-vllm.json",
+      "gpu_idx": 0,
+      "size_in_billions": "3",
+      "context_length": 2048,
+      "gpu_memory_utilization": 0.4,
+      "enforce_eager": true,
+      "limit_mm_per_prompt": {
+        "image": 1
+      },
+      "vllm_args": {
+        "max_num_seqs": 8,
+        "max_num_batched_tokens": 2048
+      },
+      "generation": {
+        "temperature": 0.0,
+        "max_tokens": 256
+      }
+    }
+  ]
+}

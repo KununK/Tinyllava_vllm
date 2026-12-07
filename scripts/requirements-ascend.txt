@@ -1,0 +1,15 @@
+vllm-ascend==0.18.0
+xinference==2.9.0
+torch-npu==2.9.0
+transformers==4.57.6
+fastapi>=0.118.3,<0.124
+gradio==5.50.0
+httpx[socks]==0.28.1
+numpy==1.26.4
+mistral-common==1.10.0
+xgrammar==0.1.32
+attrs
+cloudpickle
+ml-dtypes
+tornado
+accelerate

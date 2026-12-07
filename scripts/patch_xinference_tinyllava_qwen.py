@@ -250,6 +250,14 @@ def patch_vllm_core(path: Path) -> bool:
     text = path.read_text()
     changed = False
 
+    npu_check = '            and not (is_npu_available() and importlib.util.find_spec("vllm_ascend"))'
+    device_check = "            and not cls._has_musa_device()"
+    if npu_check not in text:
+        if text.count(device_check) != 2:
+            raise RuntimeError(f"vLLM device eligibility anchors not found in {path}")
+        text = text.replace(device_check, device_check + "\n" + npu_check)
+        changed = True
+
     helper_methods, gen_tokens_tail = TINYLLAVA_BASE_METHODS.split(
         "    async def _gen_tokens_prompt(", 1
     )
